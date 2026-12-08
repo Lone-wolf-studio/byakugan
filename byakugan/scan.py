@@ -8,7 +8,10 @@ import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
+from .project_map import ProjectMap
 from .python.django import analyze_django
+from .python.django.model_usage import add_django_view_model_connections
+from .python.django.project_map import add_django_to_map
 from .python.django.views_crawler import link_django_views
 
 
@@ -220,7 +223,14 @@ def scan_project(directory: str | Path) -> dict[str, object]:
         files.append(entry)
         counts[language] = counts.get(language, 0) + 1
 
-    resolved_views = link_django_views(files, _LazyPythonSources(root, python_paths, warnings))
+    python_sources = _LazyPythonSources(root, python_paths, warnings)
+    resolved_views = link_django_views(files, python_sources)
+    project_map = ProjectMap()
+    for file in files:
+        path = file["path"]
+        project_map.add_node(f"file:{path}", "file", path, path, language=file["language"])
+    add_django_to_map(project_map, files)
+    add_django_view_model_connections(project_map, files, python_sources)
     return {
         "schemaVersion": 1,
         "project": {"name": root.name},
@@ -233,5 +243,6 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             "resolvedViews": resolved_views,
         },
         "files": files,
+        "projectMap": project_map.as_dict(),
         "warnings": sorted(set(warnings)),
     }
