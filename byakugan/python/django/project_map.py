@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ast
+
 from ...project_map import ProjectMap
+from .views_crawler import _module_file
 
 
 def _models_in_file(file: dict[str, object]) -> list[dict[str, object]]:
@@ -15,6 +18,23 @@ def _routes_in_file(file: dict[str, object]) -> list[dict[str, object]]:
     return [route for route in routes if isinstance(route, dict)] if isinstance(routes, list) else []
 
 
+def _included_module(handler: object) -> str | None:
+    """Read a literal module name from an already recognized include call."""
+    if not isinstance(handler, str):
+        return None
+    try:
+        expression = ast.parse(handler, mode="eval").body
+    except SyntaxError:
+        return None
+    if not isinstance(expression, ast.Call) or not expression.args:
+        return None
+    module = expression.args[0]
+    if not isinstance(module, ast.Constant) or not isinstance(module.value, str):
+        return None
+    name = module.value
+    return name if all(part.isidentifier() for part in name.split(".")) else None
+
+
 def add_django_to_map(project_map: ProjectMap, files: list[dict[str, object]]) -> None:
     """Add Django nodes and links only where the scan has a unique source target.
 
@@ -24,6 +44,12 @@ def add_django_to_map(project_map: ProjectMap, files: list[dict[str, object]]) -
     """
     model_ids: dict[tuple[str, str], list[str]] = {}
     view_ids: set[str] = set()
+    python_paths = {
+        path
+        for file in files
+        if file.get("language") == "Python"
+        if isinstance(path := file.get("path"), str)
+    }
 
     # Declare every target first so semantic links can refer across files.
     for file in files:
@@ -73,6 +99,15 @@ def add_django_to_map(project_map: ProjectMap, files: list[dict[str, object]]) -
             continue
 
         for index, route in enumerate(_routes_in_file(file)):
+            if route.get("kind") == "include":
+                module = _included_module(route.get("handler"))
+                if module is not None:
+                    target_path = _module_file(path, module, 0, python_paths)
+                    if target_path is not None:
+                        project_map.add_edge(
+                            f"route:{path}:{index}", f"file:{target_path}", "includes"
+                        )
+
             view = route.get("view")
             if not isinstance(view, dict):
                 continue
