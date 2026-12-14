@@ -14,6 +14,7 @@ from .python.django import analyze_django
 from .python.django.model_usage import add_django_view_model_connections
 from .python.django.project_map import add_django_to_map
 from .python.django.views_crawler import link_django_views
+from .python.fastapi import extract_fastapi_routes
 from .python.flask import extract_flask_routes
 
 
@@ -231,6 +232,11 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             if flask_findings["routes"]:
                 entry.setdefault("routes", []).extend(flask_findings["routes"])
                 route_count += len(flask_findings["routes"])
+            fastapi_findings = extract_fastapi_routes(relative, source)
+            warnings.extend(fastapi_findings["warnings"])
+            if fastapi_findings["routes"]:
+                entry.setdefault("routes", []).extend(fastapi_findings["routes"])
+                route_count += len(fastapi_findings["routes"])
         files.append(entry)
         counts[language] = counts.get(language, 0) + 1
 
@@ -245,7 +251,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     resolved_views = link_django_views(django_files, python_sources)
     resolved_views += sum(
         1 for file in files for route in file.get("routes", [])
-        if route.get("framework") == "Flask" and "view" in route
+        if route.get("framework") in {"Flask", "FastAPI"} and "view" in route
     )
     project_map = ProjectMap()
     for file in files:

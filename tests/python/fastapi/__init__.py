@@ -1,0 +1,1 @@
+"""FastAPI crawler tests."""
