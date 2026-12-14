@@ -73,6 +73,35 @@ class FastAPIIntegrationTests(unittest.TestCase):
             {"route:flask:flask_app.py:0", "route:fastapi:fastapi_app.py:0"},
         )
 
+    def test_imported_router_inclusion_appears_in_the_report(self):
+        with tempfile.TemporaryDirectory(prefix="byakugan-fastapi-router-") as directory:
+            root = Path(directory)
+            (root / "api").mkdir()
+            (root / "api" / "routes.py").write_text(
+                "from fastapi import APIRouter\n"
+                "router = APIRouter(prefix='/items')\n"
+                "@router.get('/')\n"
+                "def list_items(): return []\n",
+                encoding="utf-8",
+            )
+            (root / "app.py").write_text(
+                "from fastapi import FastAPI\n"
+                "from api.routes import router\n"
+                "app = FastAPI()\n"
+                "app.include_router(router, prefix='/api')\n",
+                encoding="utf-8",
+            )
+            report = scan_project(root)
+
+        self.assertIn({
+            "source": "fastapi:app:app.py:3:app",
+            "target": "fastapi:router:api/routes.py:2:router",
+            "kind": "includes",
+            "via": "prefix=/api",
+        }, report["projectMap"]["edges"])
+        self.assertIn("prefix=/api", render_text(report))
+        self.assertEqual(report["files"][0]["routes"][0]["path"], "/")
+
 
 if __name__ == "__main__":
     unittest.main()

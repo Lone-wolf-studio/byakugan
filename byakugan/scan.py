@@ -15,6 +15,7 @@ from .python.django.model_usage import add_django_view_model_connections
 from .python.django.project_map import add_django_to_map
 from .python.django.views_crawler import link_django_views
 from .python.fastapi import extract_fastapi_routes
+from .python.fastapi.routers_crawler import add_fastapi_router_connections
 from .python.flask import extract_flask_routes
 from .python.flask.blueprints_crawler import add_flask_blueprint_connections
 
@@ -261,6 +262,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     add_django_to_map(project_map, files)
     add_python_web_routes_to_map(project_map, files)
     add_flask_blueprint_connections(project_map, files, python_sources)
+    add_fastapi_router_connections(project_map, files, python_sources)
     add_django_view_model_connections(project_map, files, python_sources)
     return {
         "schemaVersion": 1,
