@@ -89,6 +89,45 @@ class FastAPIRouteCrawlerTests(unittest.TestCase):
         self.assertTrue(result["warnings"])
         self.assertIn("broken.py:1", result["warnings"][0])
 
+    def test_factory_import_must_precede_instance_creation(self):
+        source = (
+            "app = FastAPI()\n"
+            "from fastapi import FastAPI\n"
+            "@app.get('/not-registered')\n"
+            "def before_import(): pass\n"
+            "api = fa.FastAPI()\n"
+            "import fastapi as fa\n"
+            "@api.get('/also-not-registered')\n"
+            "def before_module_import(): pass\n"
+            "from fastapi import FastAPI as API; valid = API()\n"
+            "@valid.get('/registered')\n"
+            "def after_import(): pass\n"
+        )
+        routes = extract_fastapi_routes("main.py", source.encode())["routes"]
+        self.assertEqual(
+            [(route["method"], route["path"], route["handler"]) for route in routes],
+            [("GET", "/registered", "after_import")],
+        )
+
+    def test_duplicate_paths_and_keyword_expansion_are_not_reported(self):
+        source = (
+            "from fastapi import FastAPI\n"
+            "app = FastAPI()\n"
+            "@app.get('/one', path='/two')\n"
+            "def duplicate_path(): pass\n"
+            "@app.get('/one', '/two')\n"
+            "def extra_positional(): pass\n"
+            "@app.get('/one', **options)\n"
+            "def uncertain_options(): pass\n"
+            "@app.get('/valid')\n"
+            "def valid(): pass\n"
+        )
+        routes = extract_fastapi_routes("main.py", source.encode())["routes"]
+        self.assertEqual(
+            [(route["method"], route["path"], route["handler"]) for route in routes],
+            [("GET", "/valid", "valid")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
