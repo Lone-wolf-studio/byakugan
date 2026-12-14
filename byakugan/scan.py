@@ -9,10 +9,12 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from .project_map import ProjectMap
+from .python.project_map import add_python_web_routes_to_map
 from .python.django import analyze_django
 from .python.django.model_usage import add_django_view_model_connections
 from .python.django.project_map import add_django_to_map
 from .python.django.views_crawler import link_django_views
+from .python.flask import extract_flask_routes
 
 
 _LANGUAGES = {
@@ -224,6 +226,11 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             if findings["routes"]:
                 entry["routes"] = findings["routes"]
                 route_count += len(findings["routes"])
+            flask_findings = extract_flask_routes(relative, source)
+            warnings.extend(flask_findings["warnings"])
+            if flask_findings["routes"]:
+                entry.setdefault("routes", []).extend(flask_findings["routes"])
+                route_count += len(flask_findings["routes"])
         files.append(entry)
         counts[language] = counts.get(language, 0) + 1
 
@@ -236,11 +243,16 @@ def scan_project(directory: str | Path) -> dict[str, object]:
         for file in files
     ]
     resolved_views = link_django_views(django_files, python_sources)
+    resolved_views += sum(
+        1 for file in files for route in file.get("routes", [])
+        if route.get("framework") == "Flask" and "view" in route
+    )
     project_map = ProjectMap()
     for file in files:
         path = file["path"]
         project_map.add_node(f"file:{path}", "file", path, path, language=file["language"])
     add_django_to_map(project_map, files)
+    add_python_web_routes_to_map(project_map, files)
     add_django_view_model_connections(project_map, files, python_sources)
     return {
         "schemaVersion": 1,
