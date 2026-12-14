@@ -48,6 +48,35 @@ class FlaskIntegrationTests(unittest.TestCase):
         self.assertIn("Flask GET /health", rendered)
         self.assertIn("Connections (3):", rendered)
 
+    def test_imported_blueprint_mount_appears_in_the_report(self):
+        with tempfile.TemporaryDirectory(prefix="byakugan-flask-mount-") as directory:
+            root = Path(directory)
+            (root / "api").mkdir()
+            (root / "api" / "routes.py").write_text(
+                "from flask import Blueprint\n"
+                "bp = Blueprint('api', __name__)\n"
+                "@bp.get('/items')\n"
+                "def items(): return []\n",
+                encoding="utf-8",
+            )
+            (root / "app.py").write_text(
+                "from flask import Flask\n"
+                "from api.routes import bp\n"
+                "app = Flask(__name__)\n"
+                "app.register_blueprint(bp, url_prefix='/v1')\n",
+                encoding="utf-8",
+            )
+            report = scan_project(root)
+
+        self.assertIn({
+            "source": "flask:app:app.py:3:app",
+            "target": "flask:blueprint:api/routes.py:2:bp",
+            "kind": "mounts",
+            "via": "prefix=/v1",
+        }, report["projectMap"]["edges"])
+        self.assertIn("prefix=/v1", render_text(report))
+        self.assertEqual(report["files"][0]["routes"][0]["path"], "/items")
+
 
 if __name__ == "__main__":
     unittest.main()

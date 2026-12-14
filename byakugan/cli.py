@@ -62,7 +62,7 @@ def render_text(report: dict) -> str:
     project_map = report.get("projectMap", {})
     connections = [
         edge for edge in project_map.get("edges", [])
-        if edge["kind"] != "contains"
+        if edge["kind"] not in {"contains", "declares"}
     ]
     if connections:
         nodes = {node["id"]: node for node in project_map["nodes"]}
@@ -72,7 +72,10 @@ def render_text(report: dict) -> str:
             target = nodes[edge["target"]]
             source_label = source["label"]
             if "via" in edge:
-                source_label += f".{edge['via']}"
+                if edge["kind"] == "relates_to":
+                    source_label += f".{edge['via']}"
+                else:
+                    source_label += f" ({edge['via']})"
             source_location = f"{source['path']}:{source['line']}" if "line" in source else source["path"]
             target_location = f"{target['path']}:{target['line']}" if "line" in target else target["path"]
             lines.append(
