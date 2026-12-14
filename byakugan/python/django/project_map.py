@@ -15,7 +15,10 @@ def _models_in_file(file: dict[str, object]) -> list[dict[str, object]]:
 
 def _routes_in_file(file: dict[str, object]) -> list[dict[str, object]]:
     routes = file.get("routes")
-    return [route for route in routes if isinstance(route, dict)] if isinstance(routes, list) else []
+    return [
+        route for route in routes
+        if isinstance(route, dict) and route.get("framework", "Django") == "Django"
+    ] if isinstance(routes, list) else []
 
 
 def _included_module(handler: object) -> str | None:

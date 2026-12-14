@@ -170,8 +170,12 @@ def _frameworks(
     for file in files:
         if file.get("models"):
             add("Django", f"{file['path']}: model declarations")
-        if file.get("routes"):
-            add("Django", f"{file['path']}: URL patterns")
+        for route in file.get("routes", []):
+            framework = route.get("framework", "Django")
+            if framework == "Django":
+                add("Django", f"{file['path']}: URL patterns")
+            elif framework in {"Flask", "FastAPI"}:
+                add(framework, f"{file['path']}: route declarations")
     return [
         {"name": name, "evidence": sorted(evidence)}
         for name, evidence in sorted(found.items())
@@ -224,7 +228,14 @@ def scan_project(directory: str | Path) -> dict[str, object]:
         counts[language] = counts.get(language, 0) + 1
 
     python_sources = _LazyPythonSources(root, python_paths, warnings)
-    resolved_views = link_django_views(files, python_sources)
+    django_files = [
+        {**file, "routes": [
+            route for route in file.get("routes", [])
+            if route.get("framework", "Django") == "Django"
+        ]}
+        for file in files
+    ]
+    resolved_views = link_django_views(django_files, python_sources)
     project_map = ProjectMap()
     for file in files:
         path = file["path"]

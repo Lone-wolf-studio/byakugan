@@ -35,7 +35,7 @@ def _linked_views(files: list[dict[str, object]]) -> dict[str, set[tuple[str, in
         if not isinstance(routes, list):
             continue
         for route in routes:
-            if not isinstance(route, dict):
+            if not isinstance(route, dict) or route.get("framework", "Django") != "Django":
                 continue
             view = route.get("view")
             if not isinstance(view, dict):
