@@ -99,6 +99,35 @@ class NodeScanIntegrationTests(unittest.TestCase):
             report["projectMap"]["edges"],
         )
 
+    def test_commonjs_named_router_and_pathless_mount(self):
+        with tempfile.TemporaryDirectory(prefix="byakugan-node-") as directory:
+            root = Path(directory)
+            (root / "app.cjs").write_text(
+                "const express = require('express');\n"
+                "const {api} = require('./routes');\n"
+                "const app = express();\n"
+                "function handler(req, res) {}\n"
+                "app.route('/health').get(handler);\n"
+                "app.use(api);\n",
+                encoding="utf-8",
+            )
+            (root / "routes.cjs").write_text(
+                "const express = require('express');\n"
+                "const router = express.Router();\n"
+                "exports.api = router;\n",
+                encoding="utf-8",
+            )
+            report = scan_project(root)
+
+        self.assertEqual(report["summary"]["routes"], 1)
+        self.assertEqual(report["summary"]["resolvedViews"], 1)
+        self.assertIn(
+            {"source": "express:app.cjs:3:app",
+             "target": "express:routes.cjs:2:router",
+             "kind": "mounts", "via": "/"},
+            report["projectMap"]["edges"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

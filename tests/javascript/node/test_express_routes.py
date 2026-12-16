@@ -131,6 +131,59 @@ class ExpressRouteCrawlerTests(unittest.TestCase):
         result = crawl_express_source("app.cjs", source)
         self.assertEqual([mount["path"] for mount in result["mounts"]], ["/before"])
 
+    def test_chained_route_methods_and_pathless_mount(self):
+        source = (
+            "const express = require('express');\n"
+            "const app = express();\n"
+            "const router = express.Router();\n"
+            "function show(req, res) {}\n"
+            "app.route('/items').get(show).post(show);\n"
+            "router.route('/nested').delete(show);\n"
+            "app.use(router);\n"
+        )
+        result = crawl_express_source("app.js", source)
+        self.assertEqual(
+            [(route["path"], route["method"], route["handler"], route["line"]) for route in result["routes"]],
+            [("/items", "GET", "show", 5), ("/items", "POST", "show", 5), ("/nested", "DELETE", "show", 6)],
+        )
+        self.assertTrue(all(route["view"]["line"] == 4 for route in result["routes"]))
+        self.assertEqual(result["mounts"], [{
+            "owner": "app", "ownerKind": "app", "target": "router", "path": "/",
+            "line": 7, "targetKind": "router",
+        }])
+
+    def test_chained_dynamic_paths_and_pathless_middleware_are_skipped(self):
+        source = (
+            "import express from 'express';\n"
+            "const app = express();\n"
+            "const router = express.Router();\n"
+            "const middleware = () => {};\n"
+            "app.route(path).get(middleware);\n"
+            "app.route(`/dynamic`).post(middleware);\n"
+            "app.use(middleware);\n"
+            "app.use(app);\n"
+            "app.use(router);\n"
+        )
+        result = crawl_express_source("app.js", source)
+        self.assertEqual(result["routes"], [])
+        self.assertEqual([(mount["path"], mount["target"]) for mount in result["mounts"]], [("/", "router")])
+
+    def test_named_commonjs_router_exports(self):
+        source = (
+            "const express = require('express');\n"
+            "const router = express.Router();\n"
+            "exports.router = router;\n"
+            "module.exports.apiRouter = router;\n"
+            "module.exports = { router, renamed: router, unrelated: missing };\n"
+        )
+        result = crawl_express_source("routes.cjs", source)
+        self.assertEqual(result["exports"], [
+            {"name": "router", "owner": "router", "ownerKind": "router", "line": 3},
+            {"name": "apiRouter", "owner": "router", "ownerKind": "router", "line": 4},
+            {"name": "router", "owner": "router", "ownerKind": "router", "line": 5},
+            {"name": "renamed", "owner": "router", "ownerKind": "router", "line": 5},
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

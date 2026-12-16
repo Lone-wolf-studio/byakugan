@@ -193,6 +193,37 @@ def _split_export_names(tokens: list[Token]) -> list[tuple[str, str]]:
     return entries
 
 
+def _split_commonjs_exports(tokens: list[Token]) -> list[tuple[str, str]]:
+    """Return (local owner, exported name) for plain object properties."""
+    entries: list[tuple[str, str]] = []
+    start = 0
+    for index in range(len(tokens) + 1):
+        if index < len(tokens) and tokens[index].value != ",":
+            continue
+        part = tokens[start:index]
+        if len(part) == 1 and part[0].kind == "identifier":
+            entries.append((part[0].value, part[0].value))
+        elif len(part) == 3 and part[0].kind in {"identifier", "string"} and part[1].value == ":" and part[2].kind == "identifier":
+            entries.append((part[2].value, part[0].value))
+        start = index + 1
+    return entries
+
+
+def _route_fact(
+    relative_path: str, path: str, method: str, arguments: list[list[Token]],
+    owner: _Owner, line: int, functions: dict[str, dict[str, object]],
+) -> dict[str, object]:
+    handler = _name(arguments[-1]) or "<dynamic>"
+    route: dict[str, object] = {
+        "path": path, "method": method.upper(), "handler": handler,
+        "line": line, "kind": "route", "framework": "Express",
+        "owner": owner.name, "ownerKind": owner.kind,
+    }
+    if handler in functions:
+        route["view"] = {"path": relative_path, "name": handler, **functions[handler]}
+    return route
+
+
 def _function_bindings(tokens: list[Token], depths: list[int]) -> dict[str, dict[str, object]]:
     """Collect unique module-level named functions, rejecting reassigned names."""
     definitions: dict[str, list[int]] = {}
@@ -222,7 +253,7 @@ def _function_bindings(tokens: list[Token], depths: list[int]) -> dict[str, dict
                 conflicts.add(name)
         elif token.kind == "identifier" and index + 1 < len(tokens) and tokens[index + 1].value == "=":
             previous = tokens[index - 1].value if index else ""
-            if previous not in _DECLARATIONS and (index + 2 >= len(tokens) or tokens[index + 2].value != "="):
+            if previous not in _DECLARATIONS | {"."} and (index + 2 >= len(tokens) or tokens[index + 2].value != "="):
                 conflicts.add(value)
     return {
         name: {"line": lines[0], "kind": "function"}
@@ -287,7 +318,7 @@ def crawl_express_source(relative_path: str, source: bytes | str) -> dict[str, l
             continue
         if token.kind == "identifier" and index + 1 < len(tokens) and tokens[index + 1].value == "=":
             previous = tokens[index - 1].value if index else ""
-            if previous not in _DECLARATIONS and (index + 2 >= len(tokens) or tokens[index + 2].value != "="):
+            if previous not in _DECLARATIONS | {"."} and (index + 2 >= len(tokens) or tokens[index + 2].value != "="):
                 owners.pop(value, None)
                 factories.discard(value)
                 router_factories.discard(value)
@@ -298,18 +329,20 @@ def crawl_express_source(relative_path: str, source: bytes | str) -> dict[str, l
         if tokens[index + 1].value != "." or tokens[index + 3].value != "(":
             continue
         operation = tokens[index + 2].value
-        if operation not in _ROUTE_METHODS | {"use"}:
+        if operation not in _ROUTE_METHODS | {"use", "route"}:
             continue
         parsed = _args(tokens, index + 3)
         if parsed is None:
             continue
-        arguments, _ = parsed
+        arguments, closing = parsed
         owner = owners[value]
         if operation == "use":
-            if len(arguments) != 2:
+            if len(arguments) == 1:
+                prefix, target = "/", _name(arguments[0])
+            elif len(arguments) == 2:
+                prefix, target = _string(arguments[0]), _name(arguments[1])
+            else:
                 continue
-            prefix = _string(arguments[0])
-            target = _name(arguments[1])
             if prefix is None or target is None or (target not in owners and target not in imported_local):
                 continue
             if target in owners and owners[target].kind != "router":
@@ -323,20 +356,31 @@ def crawl_express_source(relative_path: str, source: bytes | str) -> dict[str, l
                 mount.update(imported_local[target])
             mounts.append(mount)
             continue
+        if operation == "route":
+            if len(arguments) != 1:
+                continue
+            path = _string(arguments[0])
+            if path is None:
+                continue
+            cursor = closing + 1
+            while cursor + 2 < len(tokens) and tokens[cursor].value == "." and tokens[cursor + 1].value in _ROUTE_METHODS and tokens[cursor + 2].value == "(":
+                chained = _args(tokens, cursor + 2)
+                if chained is None:
+                    break
+                method_arguments, method_close = chained
+                if method_arguments:
+                    routes.append(_route_fact(
+                        relative_path, path, tokens[cursor + 1].value,
+                        method_arguments, owner, tokens[cursor + 1].line, functions,
+                    ))
+                cursor = method_close + 1
+            continue
         if len(arguments) < 2:
             continue
         path = _string(arguments[0])
         if path is None:
             continue
-        handler = _name(arguments[-1]) or "<dynamic>"
-        route: dict[str, object] = {
-            "path": path, "method": operation.upper(), "handler": handler,
-            "line": token.line, "kind": "route", "framework": "Express",
-            "owner": value, "ownerKind": owner.kind,
-        }
-        if handler in functions:
-            route["view"] = {"path": relative_path, "name": handler, **functions[handler]}
-        routes.append(route)
+        routes.append(_route_fact(relative_path, path, operation, arguments[1:], owner, token.line, functions))
 
     exports: list[dict] = []
     for index, token in enumerate(tokens):
@@ -363,6 +407,21 @@ def crawl_express_source(relative_path: str, source: bytes | str) -> dict[str, l
                 name = tokens[index + 4].value
                 if name in owners:
                     exports.append({"name": "default", "owner": name, "ownerKind": owners[name].kind, "line": token.line})
+                elif name == "{":
+                    closing = _match(tokens, index + 4, "{", "}")
+                    if closing is not None:
+                        for local, exported in _split_commonjs_exports(tokens[index + 5:closing]):
+                            if local in owners:
+                                exports.append({"name": exported, "owner": local, "ownerKind": owners[local].kind, "line": token.line})
+            elif index + 6 < len(tokens) and [part.value for part in tokens[index + 1:index + 4]] == [".", "exports", "."] and tokens[index + 5].value == "=":
+                exported, local = tokens[index + 4].value, tokens[index + 6].value
+                if tokens[index + 4].kind == "identifier" and local in owners:
+                    exports.append({"name": exported, "owner": local, "ownerKind": owners[local].kind, "line": token.line})
+        if token.value == "exports" and (index == 0 or tokens[index - 1].value != ".") and index + 4 < len(tokens):
+            if tokens[index + 1].value == "." and tokens[index + 2].kind == "identifier" and tokens[index + 3].value == "=":
+                local = tokens[index + 4].value
+                if local in owners:
+                    exports.append({"name": tokens[index + 2].value, "owner": local, "ownerKind": owners[local].kind, "line": token.line})
     return {
         "routes": routes,
         "mounts": mounts,
