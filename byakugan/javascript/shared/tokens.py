@@ -124,6 +124,9 @@ def _template_expression(source: str, start: int) -> int:
             index = _line_comment(source, index)
         elif source.startswith("/*", index):
             index = _block_comment(source, index)
+        elif char == "/":
+            regex_end = _regex(source, index)
+            index = regex_end if regex_end is not None else index + 1
         elif char == "{":
             depth += 1
             index += 1

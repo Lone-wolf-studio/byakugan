@@ -19,7 +19,7 @@ def _named_bindings(tokens: list[Token], type_only: bool) -> list[dict[str, obje
         if not entry:
             continue
         entry_type_only = type_only
-        if entry[0].value == "type":
+        if len(entry) > 1 and entry[0].value == "type" and entry[1].value != "as":
             entry_type_only = True
             entry = entry[1:]
         if entry and entry[0].kind in {"identifier", "string"}:

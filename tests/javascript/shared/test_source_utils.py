@@ -68,6 +68,11 @@ const {read: loader} = require('./reader')
         )
         self.assertEqual([(fact["kind"], fact["specifier"]) for fact in facts], [("dynamic-import", "./literal")])
 
+    def test_named_import_called_type_is_still_a_value(self):
+        fact = extract_imports("src/main.ts", "import {type as value} from './module'")[0]
+        self.assertFalse(fact["typeOnly"])
+        self.assertEqual(fact["bindings"], [{"local": "value", "imported": "type", "typeOnly": False}])
+
 
 class ModuleResolverTests(unittest.TestCase):
     def test_relative_and_typescript_output_resolution(self):
@@ -86,6 +91,10 @@ class ModuleResolverTests(unittest.TestCase):
         self.assertIsNone(resolve_local_module("src/main.js", "react", paths))
         self.assertIsNone(resolve_local_module("src/main.js", "../../outside", paths))
         self.assertIsNone(resolve_local_module("src/main.js", "./asset.css", paths))
+
+    def test_explicit_runtime_file_wins_over_typescript_output(self):
+        paths = {"src/main.ts", "src/module.js", "src/module.ts"}
+        self.assertEqual("src/module.js", resolve_local_module("src/main.ts", "./module.js", paths))
 
 
 if __name__ == "__main__":
