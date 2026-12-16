@@ -243,6 +243,18 @@ def resolve_tsconfig_alias(
         if not posixpath.dirname(config.path)
         or importer.startswith(posixpath.dirname(config.path) + "/")
     ]
+    if importer.endswith((".ts", ".tsx", ".mts", ".cts")):
+        applicable = [
+            config for config in applicable
+            if posixpath.basename(config.path) == "tsconfig.json"
+        ]
+    else:
+        jsconfigs = [
+            config for config in applicable
+            if posixpath.basename(config.path) == "jsconfig.json"
+        ]
+        if jsconfigs:
+            applicable = jsconfigs
     if not applicable:
         return None
     config = max(applicable, key=lambda item: len(posixpath.dirname(item.path)))

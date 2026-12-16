@@ -7,14 +7,11 @@ from .shared.module_resolver import resolve_local_module
 from .typescript.tsconfig_crawler import TSConfig, resolve_tsconfig_alias
 
 
-_TYPESCRIPT_EXTENSIONS = (".ts", ".tsx", ".mts", ".cts")
-
-
 def resolve_javascript_module(
     importer: str, specifier: str, known: set[str], configs: list[TSConfig],
 ) -> str | None:
     target = resolve_local_module(importer, specifier, known)
-    if target is None and importer.endswith(_TYPESCRIPT_EXTENSIONS):
+    if target is None:
         target = resolve_tsconfig_alias(importer, specifier, known, configs)
     return target
 

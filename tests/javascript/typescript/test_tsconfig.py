@@ -143,6 +143,23 @@ class TSConfigTests(unittest.TestCase):
         config = parse_tsconfig("tsconfig.json", b'{"compilerOptions":{}}')
         self.assertIsNone(resolve_tsconfig_alias("main.ts", "src/page", {"src/page.ts"}, [config]))
 
+    def test_js_and_ts_prefer_their_own_config(self):
+        tsconfig = parse_tsconfig(
+            "tsconfig.json", b'{"compilerOptions":{"paths":{"@/*":["ts/*"]}}}',
+        )
+        jsconfig = parse_tsconfig(
+            "jsconfig.json", b'{"compilerOptions":{"paths":{"@/*":["js/*"]}}}',
+        )
+        known = {"ts/page.ts", "js/page.jsx"}
+        self.assertEqual(
+            resolve_tsconfig_alias("main.ts", "@/page", known, [jsconfig, tsconfig]),
+            "ts/page.ts",
+        )
+        self.assertEqual(
+            resolve_tsconfig_alias("main.jsx", "@/page", known, [tsconfig, jsconfig]),
+            "js/page.jsx",
+        )
+
     def test_local_extends_paths_only_reports_unique_definite_files(self):
         config = parse_tsconfig(
             "packages/app/tsconfig.json",

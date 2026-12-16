@@ -68,6 +68,24 @@ class TypeScriptAliasScanTests(unittest.TestCase):
         self.assertEqual(report["summary"]["resolvedImports"], 1)
         self.assertEqual(report["warnings"], [])
 
+    def test_jsconfig_alias_links_javascript_import(self):
+        with tempfile.TemporaryDirectory(prefix="byakugan-jsconfig-") as directory:
+            root = Path(directory)
+            (root / "src").mkdir()
+            (root / "jsconfig.json").write_text(
+                '{"compilerOptions":{"paths":{"@/*":["src/*"]}}}',
+                encoding="utf-8",
+            )
+            (root / "src" / "main.jsx").write_text(
+                "import { Card } from '@/Card';", encoding="utf-8",
+            )
+            (root / "src" / "Card.jsx").write_text(
+                "export const Card = () => <div />;", encoding="utf-8",
+            )
+            report = scan_project(root)
+
+        self.assertEqual(report["summary"]["resolvedImports"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
