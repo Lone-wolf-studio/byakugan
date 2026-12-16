@@ -4,11 +4,25 @@ from __future__ import annotations
 
 from ..project_map import ProjectMap
 from .shared.module_resolver import resolve_local_module
+from .typescript.tsconfig_crawler import TSConfig, resolve_tsconfig_alias
+
+
+_TYPESCRIPT_EXTENSIONS = (".ts", ".tsx", ".mts", ".cts")
+
+
+def resolve_javascript_module(
+    importer: str, specifier: str, known: set[str], configs: list[TSConfig],
+) -> str | None:
+    target = resolve_local_module(importer, specifier, known)
+    if target is None and importer.endswith(_TYPESCRIPT_EXTENSIONS):
+        target = resolve_tsconfig_alias(importer, specifier, known, configs)
+    return target
 
 
 def add_javascript_imports_to_map(
     project_map: ProjectMap,
     files: list[dict[str, object]],
+    configs: list[TSConfig],
 ) -> int:
     """Link only imports with one scanned local source target."""
     known = {
@@ -27,7 +41,7 @@ def add_javascript_imports_to_map(
             specifier = fact.get("specifier")
             if not isinstance(specifier, str):
                 continue
-            target = resolve_local_module(path, specifier, known)
+            target = resolve_javascript_module(path, specifier, known, configs)
             if target is None:
                 continue
             kind = "reexports" if fact.get("kind") == "export-from" else "imports"

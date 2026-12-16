@@ -11,6 +11,7 @@ from pathlib import Path
 from .project_map import ProjectMap
 from .javascript.project_map import add_javascript_imports_to_map
 from .javascript.shared.imports_crawler import extract_imports
+from .javascript.typescript.tsconfig_crawler import local_extends_paths, parse_tsconfig
 from .python.project_map import add_python_web_routes_to_map
 from .python.django import analyze_django
 from .python.django.model_usage import add_django_view_model_connections
@@ -250,6 +251,32 @@ def scan_project(directory: str | Path) -> dict[str, object]:
         files.append(entry)
         counts[language] = counts.get(language, 0) + 1
 
+    json_paths = {
+        _relative(root, file): file for file in paths
+        if file.suffix.lower() == ".json"
+    }
+    available_json = set(json_paths)
+    pending_configs = [
+        relative for relative, file in json_paths.items()
+        if file.name in {"tsconfig.json", "jsconfig.json"}
+    ]
+    seen_configs: set[str] = set()
+    tsconfigs = []
+    for relative in pending_configs:
+        if relative in seen_configs:
+            continue
+        seen_configs.add(relative)
+        source = _read_small(root, json_paths[relative], warnings)
+        if source is None:
+            continue
+        try:
+            config = parse_tsconfig(relative, source)
+        except ValueError as error:
+            warnings.append(str(error))
+            continue
+        tsconfigs.append(config)
+        pending_configs.extend(local_extends_paths(config, available_json))
+
     python_sources = _LazyPythonSources(root, python_paths, warnings)
     django_files = [
         {**file, "routes": [
@@ -267,7 +294,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     for file in files:
         path = file["path"]
         project_map.add_node(f"file:{path}", "file", path, path, language=file["language"])
-    resolved_imports = add_javascript_imports_to_map(project_map, files)
+    resolved_imports = add_javascript_imports_to_map(project_map, files, tsconfigs)
     add_django_to_map(project_map, files)
     add_python_web_routes_to_map(project_map, files)
     add_flask_blueprint_connections(project_map, files, python_sources)
