@@ -37,7 +37,7 @@ def add_react_to_map(
         matches = declarations.get((path, name), [])
         return matches[0] if len(matches) == 1 else None
 
-    exports: dict[tuple[str, str], set[str]] = {}
+    direct_exports: dict[tuple[str, str], set[str]] = {}
     for file in files:
         path, react = file.get("path"), file.get("react")
         if not isinstance(path, str) or not isinstance(react, dict):
@@ -48,7 +48,49 @@ def add_react_to_map(
                 continue
             declaration = unique(path, name)
             if declaration is not None:
-                exports.setdefault((path, exported), set()).add(declaration[0])
+                direct_exports.setdefault((path, exported), set()).add(declaration[0])
+
+    reexports: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    star_reexports: dict[str, set[str]] = {}
+    for file in files:
+        path = file.get("path")
+        if not isinstance(path, str) or path not in known:
+            continue
+        for fact in file.get("imports", []):
+            specifier = fact.get("specifier")
+            if fact.get("kind") != "export-from" or not isinstance(specifier, str):
+                continue
+            target = resolve_javascript_module(path, specifier, known, configs)
+            if target is None:
+                continue
+            for binding in fact.get("bindings", []):
+                exported, original = binding.get("local"), binding.get("imported")
+                if binding.get("typeOnly") or not isinstance(exported, str) or not isinstance(original, str):
+                    continue
+                if exported == original == "*":
+                    star_reexports.setdefault(path, set()).add(target)
+                else:
+                    reexports.setdefault((path, exported), []).append((target, original))
+
+    def exported_components(
+        path: str, name: str, seen: frozenset[tuple[str, str]] = frozenset(),
+    ) -> set[str]:
+        key = (path, name)
+        if key in seen or len(seen) >= 64:
+            return set()
+        seen = seen | {key}
+        direct = direct_exports.get(key, set())
+        named: set[str] = set()
+        for target, original in reexports.get(key, []):
+            named.update(exported_components(target, original, seen))
+        if direct or named:
+            return direct | named
+        if name == "default":
+            return set()
+        stars: set[str] = set()
+        for target in star_reexports.get(path, set()):
+            stars.update(exported_components(target, name, seen))
+        return stars
 
     imported: dict[tuple[str, str], set[str]] = {}
     for file in files:
@@ -66,7 +108,7 @@ def add_react_to_map(
                 local, name = binding.get("local"), binding.get("imported")
                 if binding.get("typeOnly") or not isinstance(local, str) or not isinstance(name, str):
                     continue
-                imported.setdefault((path, local), set()).update(exports.get((target, name), set()))
+                imported.setdefault((path, local), set()).update(exported_components(target, name))
 
     by_id = {item[0]: item[1] for matches in declarations.values() for item in matches}
 

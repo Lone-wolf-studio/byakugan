@@ -68,6 +68,20 @@ const {read: loader} = require('./reader')
         )
         self.assertEqual([(fact["kind"], fact["specifier"]) for fact in facts], [("dynamic-import", "./literal")])
 
+    def test_named_and_star_reexports_keep_export_bindings(self):
+        facts = extract_imports(
+            "src/index.ts",
+            "export { default as Home, Card } from './components';\n"
+            "export * from './more';\n",
+        )
+        self.assertEqual(facts[0]["bindings"], [
+            {"local": "Home", "imported": "default", "typeOnly": False},
+            {"local": "Card", "imported": "Card", "typeOnly": False},
+        ])
+        self.assertEqual(facts[1]["bindings"], [
+            {"local": "*", "imported": "*", "typeOnly": False},
+        ])
+
     def test_named_import_called_type_is_still_a_value(self):
         fact = extract_imports("src/main.ts", "import {type as value} from './module'")[0]
         self.assertFalse(fact["typeOnly"])

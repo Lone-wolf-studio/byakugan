@@ -108,6 +108,12 @@ def _has_jsx_return(tokens: list[Token], *, block: bool) -> bool:
 def _jsx_return_start(tokens: list[Token], start: int) -> bool:
     while start < len(tokens) and tokens[start].value == "(":
         start += 1
+    if (start + 1 < len(tokens) and tokens[start].value == "<"
+            and tokens[start + 1].value == ">"):
+        return any(
+            [token.value for token in tokens[index:index + 3]] == ["<", "/", ">"]
+            for index in range(start + 2, len(tokens) - 2)
+        )
     return start < len(tokens) and _jsx_opening(tokens, start) is not None
 
 

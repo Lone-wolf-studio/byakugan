@@ -191,6 +191,7 @@ def extract_imports(path: str, source: bytes | str) -> list[dict[str, object]]:
             specifier = tokens[from_index + 1]
             if specifier.kind != "string":
                 continue
+            exported: list[dict[str, object]] = []
             if tokens[start].value == "{":
                 closing = start + 1
                 while closing < from_index and tokens[closing].value != "}":
@@ -198,7 +199,9 @@ def extract_imports(path: str, source: bytes | str) -> list[dict[str, object]]:
                 if closing < from_index:
                     exported = _named_bindings(tokens[start + 1:closing], type_only)
                     type_only = type_only or bool(exported) and all(item["typeOnly"] for item in exported)
-            facts.append(_fact(specifier.value, "export-from", token.line, type_only))
+            elif tokens[start].value == "*" and from_index == start + 1:
+                exported = [_binding("*", "*", type_only)]
+            facts.append(_fact(specifier.value, "export-from", token.line, type_only, exported))
         elif token.value == "require":
             if index + 3 >= len(tokens) or tokens[index + 1].value != "(":
                 continue

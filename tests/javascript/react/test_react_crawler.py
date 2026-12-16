@@ -6,6 +6,23 @@ from byakugan.javascript.react.react_crawler import extract_react
 
 
 class ReactCrawlerTests(unittest.TestCase):
+    def test_fragment_returns_keep_component_and_composition_facts(self):
+        result = extract_react("src/App.tsx", """
+import { Home } from './Home';
+export function App() { return <><Home /></>; }
+export const Panel = () => (
+  <><Home /></>
+);
+""")
+        self.assertEqual(
+            [(item["name"], item["uses"]) for item in result["components"]],
+            [("App", ["Home"]), ("Panel", ["Home"])],
+        )
+        self.assertEqual(
+            [(item["name"], item["component"]) for item in result["exports"]],
+            [("App", "App"), ("Panel", "Panel")],
+        )
+
     def test_named_and_default_component_exports(self):
         result = extract_react("src/components.tsx", """
 export function Header() { return <header />; }

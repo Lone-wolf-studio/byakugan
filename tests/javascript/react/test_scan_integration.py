@@ -52,6 +52,42 @@ class ReactScanIntegrationTests(unittest.TestCase):
             edges,
         )
 
+    def test_barrel_reexports_forward_component_links(self):
+        with tempfile.TemporaryDirectory(prefix="byakugan-react-") as directory:
+            root = Path(directory)
+            (root / "src").mkdir()
+            (root / "src" / "Home.jsx").write_text(
+                "export default function Home() { return <main />; }",
+                encoding="utf-8",
+            )
+            (root / "src" / "Header.jsx").write_text(
+                "export function Header() { return <header />; }",
+                encoding="utf-8",
+            )
+            (root / "src" / "index.js").write_text(
+                "export { default as Home } from './Home';\n"
+                "export * from './Header';\n",
+                encoding="utf-8",
+            )
+            (root / "src" / "App.jsx").write_text(
+                "import { Route } from 'react-router-dom';\n"
+                "import { Home, Header } from './index';\n"
+                "export function App() { return <main><Header /><Route path='/' element={<Home />} /></main>; }",
+                encoding="utf-8",
+            )
+            report = scan_project(root)
+
+        edges = report["projectMap"]["edges"]
+        self.assertEqual(report["summary"]["resolvedViews"], 1)
+        self.assertIn(
+            {"source": "component:src/App.jsx:3:App",
+             "target": "component:src/Header.jsx:1:Header", "kind": "renders"}, edges,
+        )
+        self.assertIn(
+            {"source": "route:react:src/App.jsx:0",
+             "target": "component:src/Home.jsx:1:Home", "kind": "handles"}, edges,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
