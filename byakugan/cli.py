@@ -29,6 +29,8 @@ def render_text(report: dict) -> str:
         f"Languages: {languages}",
         f"Frameworks: {frameworks}",
         f"Resolved views: {summary.get('resolvedViews', 0)}",
+        f"Module references: {summary.get('imports', 0)} ({summary.get('resolvedImports', 0)} local links)",
+        f"Node packages: {summary.get('packages', 0)}",
     ]
     models = [
         (file["path"], model)
@@ -59,6 +61,30 @@ def render_text(report: dict) -> str:
         )
     if len(routes) > 30:
         lines.append(f"  … {len(routes) - 30} more in JSON output")
+    imports = [
+        (file["path"], item)
+        for file in report["files"]
+        for item in file.get("imports", [])
+    ]
+    if imports:
+        lines.extend(["", f"Module references ({len(imports)}):"])
+        for file_path, item in imports[:30]:
+            marker = " type" if item.get("typeOnly") else ""
+            lines.append(
+                f"  {file_path}:{item['line']} → {item['specifier']} ({item['kind']}{marker})"
+            )
+        if len(imports) > 30:
+            lines.append(f"  … {len(imports) - 30} more in JSON output")
+    packages = report.get("packages", [])
+    if packages:
+        lines.extend(["", f"Node packages ({len(packages)}):"])
+        for package in packages[:30]:
+            name = package.get("name") or package["path"]
+            lines.append(f"  {name}  {package['path']}")
+            for entry in package.get("entrypoints", [])[:10]:
+                lines.append(f"    {entry['field']}: {entry['path']}")
+        if len(packages) > 30:
+            lines.append(f"  … {len(packages) - 30} more in JSON output")
     project_map = report.get("projectMap", {})
     connections = [
         edge for edge in project_map.get("edges", [])

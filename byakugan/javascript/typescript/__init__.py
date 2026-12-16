@@ -1,0 +1,1 @@
+"""TypeScript-specific project discovery."""
