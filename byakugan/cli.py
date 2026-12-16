@@ -30,6 +30,7 @@ def render_text(report: dict) -> str:
         f"Frameworks: {frameworks}",
         f"Resolved views: {summary.get('resolvedViews', 0)}",
         f"Module references: {summary.get('imports', 0)} ({summary.get('resolvedImports', 0)} local links)",
+        f"Node packages: {summary.get('packages', 0)}",
     ]
     models = [
         (file["path"], model)
@@ -74,6 +75,16 @@ def render_text(report: dict) -> str:
             )
         if len(imports) > 30:
             lines.append(f"  … {len(imports) - 30} more in JSON output")
+    packages = report.get("packages", [])
+    if packages:
+        lines.extend(["", f"Node packages ({len(packages)}):"])
+        for package in packages[:30]:
+            name = package.get("name") or package["path"]
+            lines.append(f"  {name}  {package['path']}")
+            for entry in package.get("entrypoints", [])[:10]:
+                lines.append(f"    {entry['field']}: {entry['path']}")
+        if len(packages) > 30:
+            lines.append(f"  … {len(packages) - 30} more in JSON output")
     project_map = report.get("projectMap", {})
     connections = [
         edge for edge in project_map.get("edges", [])

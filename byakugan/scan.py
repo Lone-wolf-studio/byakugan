@@ -12,6 +12,9 @@ from .project_map import ProjectMap
 from .javascript.project_map import add_javascript_imports_to_map
 from .javascript.shared.imports_crawler import extract_imports
 from .javascript.typescript.tsconfig_crawler import local_extends_paths, parse_tsconfig
+from .javascript.node.express.routes_crawler import crawl_express_source
+from .javascript.node.package_crawler import crawl_node_package
+from .javascript.node.project_map import add_express_to_map, add_node_packages_to_map
 from .python.project_map import add_python_web_routes_to_map
 from .python.django import analyze_django
 from .python.django.model_usage import add_django_view_model_connections
@@ -184,6 +187,8 @@ def _frameworks(
                 add("Django", f"{file['path']}: URL patterns")
             elif framework in {"Flask", "FastAPI"}:
                 add(framework, f"{file['path']}: route declarations")
+            elif framework == "Express":
+                add("Express", f"{file['path']}: route declarations")
     return [
         {"name": name, "evidence": sorted(evidence)}
         for name, evidence in sorted(found.items())
@@ -248,6 +253,17 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             if imports:
                 entry["imports"] = imports
                 import_count += len(imports)
+            express = crawl_express_source(relative, source)
+            warnings.extend(express["warnings"])
+            if express["routes"]:
+                entry["routes"] = express["routes"]
+                route_count += len(express["routes"])
+            if express["owners"] or express["mounts"] or express["exports"]:
+                entry["express"] = {
+                    "owners": express["owners"],
+                    "mounts": express["mounts"],
+                    "exports": express["exports"],
+                }
         files.append(entry)
         counts[language] = counts.get(language, 0) + 1
 
@@ -277,6 +293,18 @@ def scan_project(directory: str | Path) -> dict[str, object]:
         tsconfigs.append(config)
         pending_configs.extend(local_extends_paths(config, available_json))
 
+    packages = []
+    for file in paths:
+        if file.name != "package.json":
+            continue
+        source = _read_small(root, file, warnings)
+        if source is None:
+            continue
+        relative = _relative(root, file)
+        package = crawl_node_package(relative, source)
+        warnings.extend(package.pop("warnings"))
+        packages.append({"path": relative, **package})
+
     python_sources = _LazyPythonSources(root, python_paths, warnings)
     django_files = [
         {**file, "routes": [
@@ -295,6 +323,8 @@ def scan_project(directory: str | Path) -> dict[str, object]:
         path = file["path"]
         project_map.add_node(f"file:{path}", "file", path, path, language=file["language"])
     resolved_imports = add_javascript_imports_to_map(project_map, files, tsconfigs)
+    add_node_packages_to_map(project_map, packages, files)
+    resolved_views += add_express_to_map(project_map, files, tsconfigs)
     add_django_to_map(project_map, files)
     add_python_web_routes_to_map(project_map, files)
     add_flask_blueprint_connections(project_map, files, python_sources)
@@ -312,8 +342,10 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             "resolvedViews": resolved_views,
             "imports": import_count,
             "resolvedImports": resolved_imports,
+            "packages": len(packages),
         },
         "files": files,
+        "packages": packages,
         "projectMap": project_map.as_dict(),
         "warnings": sorted(set(warnings)),
     }
