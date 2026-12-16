@@ -9,6 +9,8 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from .project_map import ProjectMap
+from .javascript.project_map import add_javascript_imports_to_map
+from .javascript.shared.imports_crawler import extract_imports
 from .python.project_map import add_python_web_routes_to_map
 from .python.django import analyze_django
 from .python.django.model_usage import add_django_view_model_connections
@@ -212,6 +214,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     counts: dict[str, int] = {}
     model_count = 0
     route_count = 0
+    import_count = 0
     for file in sources[:_MAX_SOURCE_FILES]:
         source = _read_small(root, file, warnings)
         if source is None:
@@ -239,6 +242,11 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             if fastapi_findings["routes"]:
                 entry.setdefault("routes", []).extend(fastapi_findings["routes"])
                 route_count += len(fastapi_findings["routes"])
+        elif language in {"JavaScript", "TypeScript"}:
+            imports = extract_imports(relative, source)
+            if imports:
+                entry["imports"] = imports
+                import_count += len(imports)
         files.append(entry)
         counts[language] = counts.get(language, 0) + 1
 
@@ -259,6 +267,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     for file in files:
         path = file["path"]
         project_map.add_node(f"file:{path}", "file", path, path, language=file["language"])
+    resolved_imports = add_javascript_imports_to_map(project_map, files)
     add_django_to_map(project_map, files)
     add_python_web_routes_to_map(project_map, files)
     add_flask_blueprint_connections(project_map, files, python_sources)
@@ -274,6 +283,8 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             "models": model_count,
             "routes": route_count,
             "resolvedViews": resolved_views,
+            "imports": import_count,
+            "resolvedImports": resolved_imports,
         },
         "files": files,
         "projectMap": project_map.as_dict(),
