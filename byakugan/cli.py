@@ -34,6 +34,10 @@ def render_text(report: dict) -> str:
     ]
     if summary.get("javaTypes"):
         lines.append(f"Java types: {summary['javaTypes']}")
+    if summary.get("entities") or summary.get("repositories"):
+        lines.append(
+            f"JPA: {summary.get('entities', 0)} entities, {summary.get('repositories', 0)} repositories"
+        )
     models = [
         (file["path"], model)
         for file in report["files"]
@@ -65,6 +69,35 @@ def render_text(report: dict) -> str:
             lines.append(f"  {item['kind']} {qualified}  {file_path}:{item['line']}")
         if len(java_types) > 30:
             lines.append(f"  … {len(java_types) - 30} more in JSON output")
+    entities = [
+        (file["path"], entity)
+        for file in report["files"] for entity in file.get("entities", [])
+    ]
+    if entities:
+        lines.extend(["", f"JPA entities ({len(entities)}):"])
+        for file_path, entity in entities[:30]:
+            lines.append(f"  {entity['name']}  {file_path}:{entity['line']}")
+            for field in entity.get("fields", []):
+                marker = " [id]" if field.get("primaryKey") else ""
+                lines.append(f"    {field['name']}: {field['type']}{marker}")
+            for relation in entity.get("relationships", []):
+                lines.append(
+                    f"    {relation['field']} → {relation['target']} ({relation['kind']})"
+                )
+        if len(entities) > 30:
+            lines.append(f"  … {len(entities) - 30} more in JSON output")
+    repositories = [
+        (file["path"], repository)
+        for file in report["files"] for repository in file.get("repositories", [])
+    ]
+    if repositories:
+        lines.extend(["", f"Repositories ({len(repositories)}):"])
+        for file_path, repository in repositories[:30]:
+            lines.append(
+                f"  {repository['name']} → {repository['entity']}  {file_path}:{repository['line']}"
+            )
+        if len(repositories) > 30:
+            lines.append(f"  … {len(repositories) - 30} more in JSON output")
     lines.extend(["", f"Routes ({len(routes)}):"])
     for file_path, route in routes[:30]:
         view = route.get("view")
