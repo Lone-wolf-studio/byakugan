@@ -32,6 +32,8 @@ def render_text(report: dict) -> str:
         f"Module references: {summary.get('imports', 0)} ({summary.get('resolvedImports', 0)} local links)",
         f"Node packages: {summary.get('packages', 0)}",
     ]
+    if summary.get("javaTypes"):
+        lines.append(f"Java types: {summary['javaTypes']}")
     models = [
         (file["path"], model)
         for file in report["files"]
@@ -51,6 +53,18 @@ def render_text(report: dict) -> str:
             lines.append(f"    {relationship['field']} → {relationship['target']}")
     if len(models) > 30:
         lines.append(f"  … {len(models) - 30} more in JSON output")
+    java_types = [
+        (file["path"], file["java"]["package"], item)
+        for file in report["files"] if isinstance(file.get("java"), dict)
+        for item in file["java"].get("types", [])
+    ]
+    if java_types:
+        lines.extend(["", f"Java types ({len(java_types)}):"])
+        for file_path, package, item in java_types[:30]:
+            qualified = f"{package}.{item['name']}" if package else item["name"]
+            lines.append(f"  {item['kind']} {qualified}  {file_path}:{item['line']}")
+        if len(java_types) > 30:
+            lines.append(f"  … {len(java_types) - 30} more in JSON output")
     lines.extend(["", f"Routes ({len(routes)}):"])
     for file_path, route in routes[:30]:
         view = route.get("view")

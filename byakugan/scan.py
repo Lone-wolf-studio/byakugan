@@ -9,6 +9,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from .project_map import ProjectMap
+from .java.shared.declarations_crawler import crawl_java_source
 from .javascript.project_map import add_javascript_imports_to_map
 from .javascript.shared.imports_crawler import extract_imports
 from .javascript.typescript.tsconfig_crawler import local_extends_paths, parse_tsconfig
@@ -225,6 +226,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     model_count = 0
     route_count = 0
     import_count = 0
+    java_type_count = 0
     for file in sources[:_MAX_SOURCE_FILES]:
         source = _read_small(root, file, warnings)
         if source is None:
@@ -252,6 +254,15 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             if fastapi_findings["routes"]:
                 entry.setdefault("routes", []).extend(fastapi_findings["routes"])
                 route_count += len(fastapi_findings["routes"])
+        elif language == "Java":
+            java = crawl_java_source(relative, source)
+            warnings.extend(java["warnings"])
+            entry["java"] = {
+                "package": java["package"],
+                "imports": java["imports"],
+                "types": java["types"],
+            }
+            java_type_count += len(java["types"])
         elif language in {"JavaScript", "TypeScript"}:
             imports = extract_imports(relative, source)
             if imports:
@@ -356,6 +367,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             "resolvedViews": resolved_views,
             "imports": import_count,
             "resolvedImports": resolved_imports,
+            "javaTypes": java_type_count,
             "packages": len(packages),
         },
         "files": files,
