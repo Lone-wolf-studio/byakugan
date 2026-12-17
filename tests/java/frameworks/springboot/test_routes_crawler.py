@@ -86,6 +86,23 @@ class Real {
             [("/real", "Demo.real")],
         )
 
+    def test_literal_trailing_slash_is_preserved(self):
+        result = crawl_springboot_source("Demo.java", """
+@RestController @RequestMapping("/api") class Demo {
+  @GetMapping("/") String root() { return "ok"; }
+  @GetMapping("/items/") String items() { return "ok"; }
+}
+""")
+        self.assertEqual([route["path"] for route in result["routes"]], ["/api/", "/api/items/"])
+
+    def test_controller_annotation_does_not_leak_past_interface(self):
+        result = crawl_springboot_source("Demo.java", """
+@RestController interface Api {}
+class Plain { @GetMapping("/wrong") void show() {} }
+""")
+        self.assertEqual(result["controllers"], [])
+        self.assertEqual(result["routes"], [])
+
     def test_qualified_annotations_and_default_root_path(self):
         result = crawl_springboot_source("Health.java", """
 @org.springframework.web.bind.annotation.RestController
@@ -98,6 +115,36 @@ Health {
         self.assertEqual(result["controllers"], [{"name": "Health", "line": 3}])
         self.assertEqual([(route["method"], route["path"]) for route in result["routes"]],
                          [("GET", "/")])
+
+    def test_explicit_foreign_annotations_do_not_create_spring_routes(self):
+        result = crawl_springboot_source("Fake.java", """
+import com.acme.RestController;
+import com.acme.GetMapping;
+@RestController
+class Fake { @GetMapping("/wrong") String show() { return "x"; } }
+@org.springframework.web.bind.annotation.RestController
+class Real {
+  @GetMapping("/also-wrong") String wrong() { return "x"; }
+  @org.springframework.web.bind.annotation.GetMapping("/right")
+  String right() { return "x"; }
+}
+""")
+        self.assertEqual(result["controllers"], [{"name": "Real", "line": 7}])
+        self.assertEqual(
+            [(route["path"], route["handler"]) for route in result["routes"]],
+            [("/right", "Real.right")],
+        )
+
+    def test_foreign_request_mapping_is_not_a_spring_prefix(self):
+        result = crawl_springboot_source("Real.java", """
+import com.acme.RequestMapping;
+@RestController
+@RequestMapping("/foreign")
+class Real {
+  @GetMapping("/actual") String show() { return "x"; }
+}
+""")
+        self.assertEqual([route["path"] for route in result["routes"]], ["/actual"])
 
 
 if __name__ == "__main__":

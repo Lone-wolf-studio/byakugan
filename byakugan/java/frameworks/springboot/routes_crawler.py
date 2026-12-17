@@ -16,11 +16,19 @@ _MAPPINGS = {
 }
 _HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
 _OPEN = {"(": ")", "{": "}", "[": "]"}
+_SPRING_ANNOTATIONS = {
+    "Controller": "org.springframework.stereotype.Controller",
+    **{
+        name: f"org.springframework.web.bind.annotation.{name}"
+        for name in ("RestController", "RequestMapping", *_MAPPINGS)
+    },
+}
 
 
 @dataclass(frozen=True)
 class _Annotation:
     name: str
+    qualified_name: str
     args: tuple[Token, ...]
     line: int
 
@@ -48,10 +56,10 @@ def _annotation(tokens: list[Token], start: int) -> tuple[_Annotation, int] | No
     index = start + 1
     if tokens[index].kind != "identifier":
         return None
-    name = tokens[index].value
+    parts = [tokens[index].value]
     index += 1
     while index + 1 < len(tokens) and tokens[index].kind == "punct" and tokens[index].value == "." and tokens[index + 1].kind == "identifier":
-        name = tokens[index + 1].value
+        parts.append(tokens[index + 1].value)
         index += 2
     args: tuple[Token, ...] = ()
     if index < len(tokens) and tokens[index].kind == "punct" and tokens[index].value == "(":
@@ -60,7 +68,47 @@ def _annotation(tokens: list[Token], start: int) -> tuple[_Annotation, int] | No
             return None
         args = tuple(tokens[index + 1:closing])
         index = closing + 1
-    return _Annotation(name, args, tokens[start].line), index
+    return _Annotation(parts[-1], ".".join(parts), args, tokens[start].line), index
+
+
+def _explicit_imports(tokens: list[Token]) -> dict[str, set[str]]:
+    """Remember imported annotation names that have an explicit source package."""
+    imports: dict[str, set[str]] = {}
+    index = 0
+    while index < len(tokens):
+        if tokens[index].kind != "identifier" or tokens[index].value != "import":
+            index += 1
+            continue
+        index += 1
+        if index < len(tokens) and tokens[index].kind == "identifier" and tokens[index].value == "static":
+            index += 1
+            while index < len(tokens) and tokens[index].value != ";":
+                index += 1
+            continue
+        parts: list[str] = []
+        while index < len(tokens) and tokens[index].kind == "identifier":
+            parts.append(tokens[index].value)
+            index += 1
+            if index < len(tokens) and tokens[index].kind == "punct" and tokens[index].value == ".":
+                index += 1
+            else:
+                break
+        if index < len(tokens) and tokens[index].kind == "punct" and tokens[index].value == ";" and parts:
+            imports.setdefault(parts[-1], set()).add(".".join(parts))
+        while index < len(tokens) and tokens[index].value != ";":
+            index += 1
+        index += 1
+    return imports
+
+
+def _spring_annotation(annotation: _Annotation, imports: dict[str, set[str]]) -> bool:
+    expected = _SPRING_ANNOTATIONS.get(annotation.name)
+    if expected is None:
+        return False
+    if "." in annotation.qualified_name:
+        return annotation.qualified_name == expected
+    explicit = imports.get(annotation.name)
+    return explicit is None or explicit == {expected}
 
 
 def _split_top(tokens: list[Token]) -> list[list[Token]] | None:
@@ -170,8 +218,14 @@ def _mapping(annotation: _Annotation) -> tuple[list[str], list[str]] | None:
 
 
 def _join_path(prefix: str, suffix: str) -> str:
-    parts = [part.strip("/") for part in (prefix, suffix) if part.strip("/")]
-    return "/" + "/".join(parts)
+    if not prefix and not suffix:
+        return "/"
+    if not prefix:
+        return "/" + suffix.lstrip("/")
+    prefix = "/" + prefix.lstrip("/")
+    if not suffix:
+        return prefix
+    return prefix.rstrip("/") + "/" + suffix.lstrip("/")
 
 
 def _body_start(tokens: list[Token], start: int, limit: int) -> int | None:
@@ -206,9 +260,12 @@ def _method_end(tokens: list[Token], start: int, limit: int) -> int | None:
 
 def _routes_in_controller(
     relative_path: str, tokens: list[Token], opening: int, closing: int,
-    class_name: str, class_annotations: list[_Annotation],
+    class_name: str, class_annotations: list[_Annotation], imports: dict[str, set[str]],
 ) -> list[dict[str, object]]:
-    class_mappings = [item for item in class_annotations if item.name == "RequestMapping"]
+    class_mappings = [
+        item for item in class_annotations
+        if item.name == "RequestMapping" and _spring_annotation(item, imports)
+    ]
     if len(class_mappings) > 1:
         return []
     if class_mappings:
@@ -235,7 +292,11 @@ def _routes_in_controller(
             if paren_end is None or paren_end >= closing:
                 break
             end = _method_end(tokens, paren_end + 1, closing)
-            mappings = [item for item in pending if item.name == "RequestMapping" or item.name in _MAPPINGS]
+            mappings = [
+                item for item in pending
+                if (item.name == "RequestMapping" or item.name in _MAPPINGS)
+                and _spring_annotation(item, imports)
+            ]
             method_name = tokens[index - 1] if index > opening + 1 else None
             if (
                 len(mappings) == 1 and end is not None and tokens[end].value != "="
@@ -291,6 +352,7 @@ def _routes_in_controller(
 def crawl_springboot_source(relative_path: str, source: bytes | str) -> dict[str, object]:
     """Find literal routes in annotated Spring MVC controllers."""
     tokens = tokenize(source)
+    imports = _explicit_imports(tokens)
     controllers: list[dict[str, object]] = []
     routes: list[dict[str, object]] = []
     pending: list[_Annotation] = []
@@ -303,16 +365,19 @@ def crawl_springboot_source(relative_path: str, source: bytes | str) -> dict[str
                 annotation, index = parsed
                 pending.append(annotation)
                 continue
-        if token.kind == "identifier" and token.value in {"class", "record"} and index + 1 < len(tokens):
+        if token.kind == "identifier" and token.value in {"class", "record", "interface", "enum"} and index + 1 < len(tokens):
             name = tokens[index + 1]
             opening = _body_start(tokens, index + 2, len(tokens))
             if name.kind == "identifier" and opening is not None:
                 closing = _match(tokens, opening, "{", "}")
                 if closing is not None:
-                    if any(item.name in {"Controller", "RestController"} for item in pending):
+                    if token.value in {"class", "record"} and any(
+                        item.name in {"Controller", "RestController"}
+                        and _spring_annotation(item, imports) for item in pending
+                    ):
                         controllers.append({"name": name.value, "line": token.line})
                         routes.extend(_routes_in_controller(
-                            relative_path, tokens, opening, closing, name.value, pending,
+                            relative_path, tokens, opening, closing, name.value, pending, imports,
                         ))
                     pending.clear()
                     index = closing + 1

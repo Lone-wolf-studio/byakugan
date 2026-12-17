@@ -97,6 +97,45 @@ public class Real {
             [{"field": "raw", "target": "User", "kind": "OneToMany", "line": 4}],
         )
 
+    def test_repository_must_be_direct_superinterface(self):
+        source = """
+interface Bogus extends Wrapper<JpaRepository<Book, Long>> {}
+interface Real extends Wrapper<String>, CrudRepository<Book, Long> {}
+"""
+        result = crawl_jpa_source("src/Repositories.java", source)
+        self.assertEqual(result["repositories"], [
+            {"name": "Real", "line": 3, "entity": "Book", "kind": "CrudRepository"},
+        ])
+
+    def test_explicit_non_jpa_annotation_import_does_not_create_entity_or_relation(self):
+        source = """
+import com.acme.Entity;
+import com.acme.OneToMany;
+@Entity class Fake { String ignored; }
+@jakarta.persistence.Entity class Real {
+    @OneToMany private List<Other> unrelated;
+    @jakarta.persistence.ManyToOne private Owner owner;
+}
+"""
+        result = crawl_jpa_source("src/Real.java", source)
+        self.assertEqual([item["name"] for item in result["entities"]], ["Real"])
+        self.assertEqual(
+            result["entities"][0]["relationships"],
+            [{"field": "owner", "target": "Owner", "kind": "ManyToOne", "line": 7}],
+        )
+
+    def test_foreign_repository_type_is_not_spring_data(self):
+        result = crawl_jpa_source("Repos.java", """
+import com.acme.JpaRepository;
+interface Fake extends JpaRepository<Book, Long> {}
+interface AlsoFake extends com.acme.CrudRepository<Book, Long> {}
+interface Real extends org.springframework.data.jpa.repository.JpaRepository<Book, Long> {}
+""")
+        self.assertEqual(
+            [(item["name"], item["entity"]) for item in result["repositories"]],
+            [("Real", "Book")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
