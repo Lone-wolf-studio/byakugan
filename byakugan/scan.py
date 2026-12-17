@@ -9,6 +9,10 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from .project_map import ProjectMap
+from .java.shared.declarations_crawler import crawl_java_source
+from .java.frameworks.springboot.routes_crawler import crawl_springboot_source
+from .java.frameworks.jpa.entities_crawler import crawl_jpa_source
+from .java.project_map import add_java_to_map
 from .javascript.project_map import add_javascript_imports_to_map
 from .javascript.shared.imports_crawler import extract_imports
 from .javascript.typescript.tsconfig_crawler import local_extends_paths, parse_tsconfig
@@ -183,6 +187,8 @@ def _frameworks(
     for file in files:
         if file.get("models"):
             add("Django", f"{file['path']}: model declarations")
+        if file.get("entities") or file.get("repositories"):
+            add("JPA", f"{file['path']}: persistence declarations")
         for route in file.get("routes", []):
             framework = route.get("framework", "Django")
             if framework == "Django":
@@ -193,6 +199,8 @@ def _frameworks(
                 add("Express", f"{file['path']}: route declarations")
             elif framework == "React Router":
                 add("React Router", f"{file['path']}: route declarations")
+            elif framework == "Spring Boot":
+                add("Spring Boot", f"{file['path']}: route declarations")
     return [
         {"name": name, "evidence": sorted(evidence)}
         for name, evidence in sorted(found.items())
@@ -225,6 +233,9 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     model_count = 0
     route_count = 0
     import_count = 0
+    java_type_count = 0
+    entity_count = 0
+    repository_count = 0
     for file in sources[:_MAX_SOURCE_FILES]:
         source = _read_small(root, file, warnings)
         if source is None:
@@ -252,6 +263,30 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             if fastapi_findings["routes"]:
                 entry.setdefault("routes", []).extend(fastapi_findings["routes"])
                 route_count += len(fastapi_findings["routes"])
+        elif language == "Java":
+            java = crawl_java_source(relative, source)
+            warnings.extend(java["warnings"])
+            entry["java"] = {
+                "package": java["package"],
+                "imports": java["imports"],
+                "types": java["types"],
+            }
+            java_type_count += len(java["types"])
+            spring = crawl_springboot_source(relative, source)
+            warnings.extend(spring["warnings"])
+            if spring["controllers"]:
+                entry["spring"] = {"controllers": spring["controllers"]}
+            if spring["routes"]:
+                entry["routes"] = spring["routes"]
+                route_count += len(spring["routes"])
+            jpa = crawl_jpa_source(relative, source)
+            warnings.extend(jpa["warnings"])
+            if jpa["entities"]:
+                entry["entities"] = jpa["entities"]
+                entity_count += len(jpa["entities"])
+            if jpa["repositories"]:
+                entry["repositories"] = jpa["repositories"]
+                repository_count += len(jpa["repositories"])
         elif language in {"JavaScript", "TypeScript"}:
             imports = extract_imports(relative, source)
             if imports:
@@ -329,12 +364,13 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     resolved_views = link_django_views(django_files, python_sources)
     resolved_views += sum(
         1 for file in files for route in file.get("routes", [])
-        if route.get("framework") in {"Flask", "FastAPI"} and "view" in route
+        if route.get("framework") in {"Flask", "FastAPI", "Spring Boot"} and "view" in route
     )
     project_map = ProjectMap()
     for file in files:
         path = file["path"]
         project_map.add_node(f"file:{path}", "file", path, path, language=file["language"])
+    java_connections = add_java_to_map(project_map, files)
     resolved_imports = add_javascript_imports_to_map(project_map, files, tsconfigs)
     add_node_packages_to_map(project_map, packages, files)
     resolved_views += add_express_to_map(project_map, files, tsconfigs)
@@ -356,6 +392,10 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             "resolvedViews": resolved_views,
             "imports": import_count,
             "resolvedImports": resolved_imports,
+            "javaTypes": java_type_count,
+            "entities": entity_count,
+            "repositories": repository_count,
+            **java_connections,
             "packages": len(packages),
         },
         "files": files,

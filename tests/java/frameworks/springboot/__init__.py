@@ -1,0 +1,1 @@
+"""Spring Boot crawler tests."""

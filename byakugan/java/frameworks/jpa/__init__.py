@@ -1,0 +1,1 @@
+"""Jakarta Persistence entity discovery."""

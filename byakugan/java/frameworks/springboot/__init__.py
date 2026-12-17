@@ -1,0 +1,1 @@
+"""Spring Boot controller discovery."""
