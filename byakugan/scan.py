@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .project_map import ProjectMap
 from .java.shared.declarations_crawler import crawl_java_source
+from .java.frameworks.springboot.routes_crawler import crawl_springboot_source
 from .javascript.project_map import add_javascript_imports_to_map
 from .javascript.shared.imports_crawler import extract_imports
 from .javascript.typescript.tsconfig_crawler import local_extends_paths, parse_tsconfig
@@ -194,6 +195,8 @@ def _frameworks(
                 add("Express", f"{file['path']}: route declarations")
             elif framework == "React Router":
                 add("React Router", f"{file['path']}: route declarations")
+            elif framework == "Spring Boot":
+                add("Spring Boot", f"{file['path']}: route declarations")
     return [
         {"name": name, "evidence": sorted(evidence)}
         for name, evidence in sorted(found.items())
@@ -263,6 +266,13 @@ def scan_project(directory: str | Path) -> dict[str, object]:
                 "types": java["types"],
             }
             java_type_count += len(java["types"])
+            spring = crawl_springboot_source(relative, source)
+            warnings.extend(spring["warnings"])
+            if spring["controllers"]:
+                entry["spring"] = {"controllers": spring["controllers"]}
+            if spring["routes"]:
+                entry["routes"] = spring["routes"]
+                route_count += len(spring["routes"])
         elif language in {"JavaScript", "TypeScript"}:
             imports = extract_imports(relative, source)
             if imports:
@@ -340,7 +350,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     resolved_views = link_django_views(django_files, python_sources)
     resolved_views += sum(
         1 for file in files for route in file.get("routes", [])
-        if route.get("framework") in {"Flask", "FastAPI"} and "view" in route
+        if route.get("framework") in {"Flask", "FastAPI", "Spring Boot"} and "view" in route
     )
     project_map = ProjectMap()
     for file in files:
