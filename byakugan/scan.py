@@ -12,6 +12,7 @@ from .project_map import ProjectMap
 from .java.shared.declarations_crawler import crawl_java_source
 from .java.frameworks.springboot.routes_crawler import crawl_springboot_source
 from .java.frameworks.jpa.entities_crawler import crawl_jpa_source
+from .java.project_map import add_java_to_map
 from .javascript.project_map import add_javascript_imports_to_map
 from .javascript.shared.imports_crawler import extract_imports
 from .javascript.typescript.tsconfig_crawler import local_extends_paths, parse_tsconfig
@@ -369,6 +370,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
     for file in files:
         path = file["path"]
         project_map.add_node(f"file:{path}", "file", path, path, language=file["language"])
+    java_connections = add_java_to_map(project_map, files)
     resolved_imports = add_javascript_imports_to_map(project_map, files, tsconfigs)
     add_node_packages_to_map(project_map, packages, files)
     resolved_views += add_express_to_map(project_map, files, tsconfigs)
@@ -393,6 +395,7 @@ def scan_project(directory: str | Path) -> dict[str, object]:
             "javaTypes": java_type_count,
             "entities": entity_count,
             "repositories": repository_count,
+            **java_connections,
             "packages": len(packages),
         },
         "files": files,
